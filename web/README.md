@@ -6,12 +6,10 @@ From the repository root, after the normal Blood setup, install Rust via rustup 
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
-brew install trunk
 sh web/run.sh
 ```
 
-Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 88 MiB. Trunk generates the browser bootstrap. Run the script again after changing Blood or the assets. For a static build, run `trunk build --release` inside web after exporting the scene and serve web/dist over HTTP.
+Open [localhost:8127](http://localhost:8127/) in a desktop browser with hardware acceleration, WebGL 2 and EXT_color_buffer_float. The initial WebAssembly download includes the scene and is about 88 MiB. Trunk generates the browser bootstrap. Run the script again after changing Blood or the assets. For a static build, run `mise run web` and serve web/dist over HTTP. Every merge to `main` publishes that build to [GitHub Pages](https://jackmcpickle.github.io/ashen-banners/).
 
 Click for mouse look and press Escape to release it. Arrow keys also turn the camera. Walk with WASD, hold left Shift to move faster and C to crouch. H toggles the guide. G isolates the effect of indirect sunlight. Keys 1 through 6 face Wei, Luo, Bao, Shen, Han and Gu. Key 7 looks down the bridge. Key 8 frames Wei Shan in close-up. Key 9 frames the full guard drill. Space pauses and resumes Wei while you walk around him. For a clean opening frame append #wei, #luo, #bao, #shen, #han, #gu, #bridge, #portrait or #drill to the URL before loading. Append @ and a time in seconds to inspect a pose, for example [high guard](http://localhost:8127/#drill@2.35) or [mid-sweep](http://localhost:8127/#wei@2.95).
 

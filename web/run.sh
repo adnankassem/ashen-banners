@@ -1,4 +1,5 @@
 #!/bin/sh
+# run.sh: serves the scene on localhost:8127. run.sh build: makes the static site in web/dist instead.
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build
@@ -11,4 +12,8 @@ mise x -- blood run --release tools.ford.main
 cd web
 # Prefer the toolchain that rustup installed the wasm target into.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-exec trunk serve --release --port 8127 "$@"
+if [ "${1:-}" = build ]; then
+    # Relative addresses, because GitHub Pages serves it from a folder.
+    exec mise x -- trunk build --release --locked --public-url ./
+fi
+exec mise x -- trunk serve --release --port 8127 "$@"

@@ -12,7 +12,9 @@ gitleaks = "8.30.1"
 jq = "1.8.2"
 prek = "0.6.2"
 shellcheck = "0.12.0"
+trunk-rs = "0.22.3"
 typos = "1.53.0"
+"github:wasm-bindgen/wasm-bindgen" = "0.2.130" # keep equal to web/Cargo.toml
 zizmor = "1.33.1"
 
 [env]
@@ -35,6 +37,10 @@ run = "blood test"
 [tasks.dmg]
 description = "Build the app and its disk image"
 run = "sh tools/dmg.sh"
+
+[tasks.web]
+description = "Build the browser scene as a static site in web/dist"
+run = "sh web/run.sh build"
 
 [tasks."lint:blood"]
 description = "Strict Blood lint: no advice and no dead code"

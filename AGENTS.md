@@ -60,4 +60,4 @@ Blood first. Rust where Blood can't do the job. Swift only if macOS requires it.
 
 [Conventional commits](https://www.conventionalcommits.org), for commit messages and pull request titles.
 
-A merge to `main` that holds a `feat`, `fix` or breaking change publishes a release, and those commits become the player-facing changelog. Use them only for changes a player can notice; use `build`, `ci`, `refactor` and the like for the rest. Never edit `CHANGELOG.md`, tag or bump a version by hand.
+Every merge to `main` publishes a release and puts the browser scene (`web/`) on GitHub Pages. `feat`, `fix` and breaking changes set the version and become the player-facing changelog; a merge without any gets a patch version. Use them only for changes a player can notice; use `build`, `ci`, `refactor` and the like for the rest. Never edit `CHANGELOG.md`, tag or bump a version by hand.
