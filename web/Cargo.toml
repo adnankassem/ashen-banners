@@ -1,0 +1,13 @@
+[package]
+name = "jade-ford"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+wasm-bindgen = "=0.2.130"
+glow = "0.18"
+glam = "0.30"
+bcdec_rs = "0.2"
+console_error_panic_hook = "0.1"
+web-sys = { version="0.3", features=["Window","Location","Document","Element","HtmlCanvasElement","WebGl2RenderingContext","MouseEvent","KeyboardEvent","DomTokenList"] }
