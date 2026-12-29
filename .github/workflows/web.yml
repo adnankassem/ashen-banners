@@ -32,15 +32,9 @@ jobs:
         run: |
           cargo test --locked
           cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
-      # The page only says "Click to look" once every shader has compiled and the scene has loaded.
-      # Chrome can fail while closing, so the page decides and not its exit code.
+      # The page only says it is ready once every shader has compiled and the scene has loaded.
       - name: The scene opens in Chrome
-        run: |
-          busybox httpd -p 127.0.0.1:8127 -h web/dist
-          timeout 300 google-chrome --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader \
-            --window-size=320,200 --virtual-time-budget=5000 --dump-dom http://127.0.0.1:8127/ > page.html || true
-          grep -o '<div id="status">[^<]*' page.html
-          grep -q 'Click to look' page.html
+        run: sh tools/opens.sh web/dist "Jade Ford is ready"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: web/dist
