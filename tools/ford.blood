@@ -1,5 +1,5 @@
 /// Freeze the original champions and Jade Ford kit for the browser. Each draw is
-/// a material number, two counts, 14 floats per vertex and u32 triangle indices.
+/// a material number, two counts, 14 floats (plus three bind coordinates for Wei) per vertex and u32 triangle indices.
 namespace tools.ford
 
 priv fn channel(a: u8, b: u8) -> f32 { (a.to_f32() + 256.0 * b.to_f32()) / 65535.0 }
@@ -46,6 +46,7 @@ priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, bones: [scene.Mat; 
         if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * 0.09, col.y * 0.20, col.z * 0.08) }
         n = n.norm()
         for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0] { out.push_u32_le(x.to_bits()) }
+        if material == 0 { for x in [pos.x, pos.y, pos.z] { out.push_u32_le(x.to_bits()) } }
     }
     for i in l.idx { out.push_u32_le(i) }
 }
@@ -60,13 +61,14 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out: Vec<u8> = []
     let cast = scene.Cast.new()
     for id in 0..6u64 {
-        let a = scene.Asset.parse(std.sys.Fs.read(scene.model_file(id))?)?
+        let a = scene.Asset.parse(std.sys.Fs.read(if id == 0 { "build/wei-portrait.abm" } else { scene.model_file(id) })?)?
         let x = (id / 2).to_f32() * 5.0 - 5.0
         let side: f32 = if id % 2 == 0 { -1.0 } else { 1.0 }
         let m = scene.Mat.at(scene.v3(x, scene.bridge_rise(x) + 0.045, side * 1.54)).rot_y(side * 1.57)
         for k in 0..100u64 { cast.step(id, id, sim.Unit {}, sim.Move {}, m, k.to_f32() * sim.DT, sim.DT) }
         emit(mut out, a.levels[0], m, cast.bones(id, m, 1.0), id.to_u32(), false)
         for pic in a.maps { blocks(mut out, pic.w, pic.blocks) }
+        if id == 0 { fibres(mut out, a.levels[0], cast.bones(id, m, 1.0)) }
     }
     for name in ["paving", "leaves", "rock"] {
         let tile = scene.Tile.parse(std.sys.Fs.read("assets/tiles/$name.abt")?)?

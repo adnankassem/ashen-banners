@@ -45,7 +45,7 @@ pub fn start() {
         g.enable(glow::DEPTH_TEST);
         g.use_program(Some(bake));
         matrix(&g, bake, "vp", light);
-        stage.render(&g, bake);
+        stage.render(&g, bake, true);
         probes.begin(&g);
         g.disable(glow::DEPTH_TEST);
         bind(&g, 2, sun.depth);
@@ -61,9 +61,18 @@ pub fn start() {
     }
     let input = Rc::new(RefCell::new(Camera::default()));
     let hash = win.location().hash().unwrap_or_default();
-    if let Some(index) = ["#wei", "#luo", "#bao", "#shen", "#han", "#gu", "#bridge"]
-        .iter()
-        .position(|name| *name == hash)
+    if let Some(index) = [
+        "#wei",
+        "#luo",
+        "#bao",
+        "#shen",
+        "#han",
+        "#gu",
+        "#bridge",
+        "#portrait",
+    ]
+    .iter()
+    .position(|name| *name == hash)
     {
         input.borrow_mut().focus(index);
         let _ = doc
@@ -94,7 +103,7 @@ pub fn start() {
             if let Some(i) = key
                 .strip_prefix("Digit")
                 .and_then(|s| s.parse::<usize>().ok())
-                .filter(|n| (1..=7).contains(n))
+                .filter(|n| (1..=8).contains(n))
             {
                 cam.focus(i - 1);
             }
@@ -127,7 +136,7 @@ pub fn start() {
     });
     canvas.set_onmousemove(Some(motion.as_ref().unchecked_ref()));
     motion.forget();
-    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
+    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  8 portrait  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
     let mut hdr = None::<Target>;
     let mut prev = 0.;
     let mut exposure = 1.;
@@ -154,7 +163,7 @@ pub fn start() {
         }
         let target = hdr.as_ref().unwrap();
         target.begin(&g);
-        let vp = Mat4::perspective_rh_gl(1.03, w as f32 / h as f32, 0.032, 240.)
+        let vp = Mat4::perspective_rh_gl(cam.fov, w as f32 / h as f32, 0.032, 240.)
             * Mat4::look_to_rh(eye, look, Vec3::Y);
         for p in [sky, lit] {
             g.use_program(Some(p));
@@ -173,7 +182,7 @@ pub fn start() {
                     if cam.gi { 1. } else { 0. },
                 );
                 g.enable(glow::DEPTH_TEST);
-                stage.render(&g, p);
+                stage.render(&g, p, false);
                 g.disable(glow::DEPTH_TEST);
             }
         }

@@ -1,5 +1,6 @@
 use glam::Mat4;
 use glow::*;
+const FIBRES: i32 = 10;
 pub struct Draw {
     vao: VertexArray,
     count: i32,
@@ -71,11 +72,12 @@ impl Stage {
             while !data.is_empty() {
                 let material = word(&mut data);
                 let vertices = word(&mut data);
+                let stride = if material == 0 { 68 } else { 56 };
                 let count = word(&mut data);
                 let vao = g.create_vertex_array().unwrap();
                 g.bind_vertex_array(Some(vao));
                 for (target, n) in [
-                    (ARRAY_BUFFER, vertices * 56),
+                    (ARRAY_BUFFER, vertices * stride),
                     (ELEMENT_ARRAY_BUFFER, count * 4),
                 ] {
                     let buffer = g.create_buffer().unwrap();
@@ -87,7 +89,11 @@ impl Stage {
                     .enumerate()
                 {
                     g.enable_vertex_attrib_array(i as u32);
-                    g.vertex_attrib_pointer_f32(i as u32, n, FLOAT, false, 56, offset);
+                    g.vertex_attrib_pointer_f32(i as u32, n, FLOAT, false, stride, offset);
+                }
+                if material == 0 {
+                    g.enable_vertex_attrib_array(5);
+                    g.vertex_attrib_pointer_f32(5, 3, FLOAT, false, stride, 56);
                 }
                 draws.push(Draw {
                     vao,
@@ -102,22 +108,36 @@ impl Stage {
                 }
             }
             g.bind_vertex_array(None);
+            // Blend the tapered strands after all opaque surfaces have written depth.
+            draws.sort_by_key(|draw| draw.material == FIBRES);
             Self { maps, draws }
         }
     }
-    pub fn render(&self, g: &Context, p: Program) {
+    pub fn render(&self, g: &Context, p: Program, shadow: bool) {
         unsafe {
             let loc = g.get_uniform_location(p, "material");
             for d in &self.draws {
-                if d.material != 8 {
+                if shadow && d.material == FIBRES {
+                    continue;
+                }
+                if d.material < 8 || d.material == 9 {
                     let atlas = if d.material == 9 { 8 } else { d.material };
                     for i in 0..2 {
                         bind(g, i, self.maps[(atlas * 2 + i as i32) as usize]);
                     }
                 }
+                if d.material == FIBRES {
+                    g.enable(BLEND);
+                    g.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
+                    g.depth_mask(false);
+                }
                 g.uniform_1_i32(loc.as_ref(), d.material);
                 g.bind_vertex_array(Some(d.vao));
                 g.draw_elements(TRIANGLES, d.count, UNSIGNED_INT, 0);
+                if d.material == FIBRES {
+                    g.disable(BLEND);
+                    g.depth_mask(true);
+                }
             }
             g.bind_vertex_array(None);
         }

@@ -2,6 +2,7 @@
 precision highp float;
 precision highp sampler2D;
 in vec3 p,n,tint,coat;
+in vec3 rest;
 in vec2 uv;
 uniform vec3 eye;
 uniform mat4 light;
@@ -34,6 +35,92 @@ float speckle(vec3 v){
     return fract((v.x+v.y)*v.z);
 }
 
+// Bind-space fields stay attached when the head turns. Values in this section
+// are in metres in the sculpt, including the pore spacing and scratch widths.
+float mottling(vec3 q){
+    vec3 a=floor(q),b=fract(q);
+    b=b*b*(3.-2.*b);
+    vec3 x=vec3(1,0,0),y=x.zxy,z=x.yzx;
+    return mix(mix(mix(speckle(a),speckle(a+x),b.x),mix(speckle(a+y),speckle(a+x+y),b.x),b.y),
+               mix(mix(speckle(a+z),speckle(a+x+z),b.x),mix(speckle(a+y+z),speckle(a+1.),b.x),b.y),b.z);
+}
+// Recover the surface gradient in world space from a height in metres.
+vec3 relief(vec3 N,float h){
+    vec3 x=dFdx(p),y=dFdy(p);
+    vec3 a=cross(y,N),b=cross(N,x);
+    float det=dot(a,x);
+    vec3 slope=(a*dFdx(h)+b*dFdy(h))*sign(det)/max(abs(det),1e-12);
+    return normalize(N-slope/max(1.,length(slope)*3.));
+}
+float ridge(float x,float width){return exp(-x*x/(width*width));}
+
+void complexion(vec3 q,float footprint,inout vec3 base,inout vec3 N,inout float rough){
+    float cheek=abs(q.z);
+    float faceMask=smoothstep(.02,.07,q.x)*smoothstep(-.14,-.05,q.y);
+    float oil=ridge(q.z,.019)*faceMask;
+    float flushNoise=mottling(rest*93.)-.5;
+    float fleck=mottling(rest*334.)-.5;
+    float fine=1.-smoothstep(.00037,.00145,footprint);
+    float pores=mottling(rest*1080.+flushNoise*.8);
+    float pits=smoothstep(.58,.91,pores)*fine;
+    // The small wrinkles fan out from the outer eye. Interrupt them with
+    // skin grain and ease the ends into the forehead and temples.
+    float line=0.;
+    float atEye=cheek-.047;
+    float y=q.y+.00095*fleck+.00145*flushNoise;
+    for(int j=-1;j<=1;j++){
+        float s=float(j);
+        line+=ridge(y-.004+s*.0025+atEye*(.17+.35*s),.00068)
+              *ridge(atEye-.009,.01)*smoothstep(0.,.005,atEye);
+        line+=ridge(y-.038-s*.006+4.4*q.z*q.z,.00073)*ridge(cheek,.037);
+    }
+    line+=.72*ridge(y+.009-8.*(cheek-.032)*(cheek-.032),.0011)*ridge(cheek-.032,.016);
+    line+=.76*ridge(cheek-.0045-.14*(y-.01)+.00065*flushNoise,.0011)*ridge(y-.019,.009);
+    line*=faceMask*(.76+.5*flushNoise);
+    float sunspot=smoothstep(.76,.9,mottling(rest*211.))*faceMask;
+    base*=vec3(.88,.95,1.03)*(1.+flushNoise*vec3(.14,.23,.26)+fleck*.13);
+    base*=1.-.23*line-.14*pits-.15*sunspot;
+    // Tint the skin under the roots with the same arch as brow_density.
+    float t=clamp((cheek-.009)/.05,0.,1.);
+    float arch=.0145+.008*sin(t*2.65)+.005*t;
+    float roots=ridge(q.y-arch+fleck*.0015,.0048-.0029*t*t);
+    roots*=smoothstep(.007,.014,cheek)*(1.-smoothstep(.049,.060,cheek))*faceMask;
+    base=mix(base,vec3(.014,.011,.01),.93*roots);
+    rough=clamp(.63-.13*oil+.15*flushNoise+.1*fleck+.12*pits,.43,.81);
+    N=relief(N,.000068*fleck-.000061*pits-.00015*line);
+}
+void forged(float footprint,inout vec3 base,inout vec3 N,inout float rough){
+    float pits=mottling(rest*490.);
+    float hammer=mottling(rest*97.);
+    float stain=mottling(rest*26.+hammer*.24);
+    vec3 grain=rest*vec3(52.,960.,73.);
+    float scratch=smoothstep(.76,.92,mottling(grain+rest.x*140.))
+                 *(1.-smoothstep(.0006,.0019,footprint));
+    float brass=smoothstep(.025,.115,base.r-base.b);
+    float oxide=brass*smoothstep(.53,.86,stain+.18*(hammer-.5))*(1.-.6*coat.x);
+    base=mix(base*mix(vec3(.87,.92,1.),vec3(.92,1.,1.18),brass),vec3(.029,.064,.059),oxide);
+    base*=.66+.43*hammer+.22*pits+.44*scratch;
+    rough=clamp(rough+.23*(hammer-.5)+.18*(pits-.5)+.23*oxide-.18*scratch,.25,.8);
+    N=relief(N,.00025*hammer+.00014*pits-.00009*scratch);
+}
+// The dense layer follows the same growth pattern as the geometric fibres.
+// Work in head space to avoid texture seams across the scalp and beard.
+float locks(vec3 q,float footprint){
+    float sweep=atan(q.z,q.x+.05);
+    float side=abs(q.z);
+    float lip=smoothstep(.066,.092,q.x)*smoothstep(-.079,-.055,q.y);
+    float lengthwise=mix(q.y,side,lip);
+    float across=mix(side+.36*q.x+.09*q.y,q.y+.43*side,lip);
+    if(q.y>.04){
+        across=sweep*.064+.18*q.y;
+        lengthwise=q.y;
+    }else if(q.y>-.042){
+        across=q.x+.28*side+.15*q.y;
+    }
+    float wave=mottling(vec3(across*170.,lengthwise*26.,1.));
+    float hair=mottling(vec3(across*1100.+wave*1.7,lengthwise*38.,2.));
+    return .58*(wave-.5)+1.42*(hair-.5)*(1.-smoothstep(.0003,.0019,footprint));
+}
 float visibility(vec3 N){
     vec3 q=(light*vec4(p+N*.013,1.)).xyz*.5+.5;
     if(any(greaterThan(abs(q.xy-.5),vec2(.498)))) return 1.;
@@ -91,13 +178,34 @@ void main(){
         base*=1.+visible*grain*(.08+.18*metal);
     }
     vec3 H=normalize(V+L);
+    vec3 q=(rest-vec3(.024,1.772,0.))/1.16;
+    float footprint=max(length(dFdx(rest)),length(dFdy(rest)));
+    bool iris=material==0 && skin>.5 && coat.z>.88;
+    bool hair=material==10 || (material==0 && abs(coat.y-14.)<.4);
+    if(material==0){
+        if(skin>.5 && !iris) complexion(q,footprint,base,N,rough);
+        if(metal>.5) forged(footprint,base,N,rough);
+        if(abs(coat.y-11.)<.4 && coat.z<.1){
+            float warp=sin(3050.*(rest.x+rest.z))*sin(3500.*rest.y);
+            base*=1.+.17*warp*(1.-smoothstep(.0005,.0018,footprint))+.2*(mottling(rest*151.)-.5);
+            rough=.83;
+        }
+    }
+    if(iris && q.y>.0095){
+        // Above the eye opening the upper lid shades the sclera.
+        base=vec3(.071,.023,.015);
+        iris=false;
+        rough=.72;
+    }
+    if(iris) rough=.20;
+    if(hair) rough=.79;
     float nv=max(dot(N,V),.001),nl=max(dot(N,L),0.);
     float nh=max(dot(N,H),0.);
     float a2=pow(rough,4.);
     float d=nh*nh*(a2-1.)+1.;
     float D=a2/(3.14159*d*d);
     float k=(rough+1.)*(rough+1.)*.125;
-    vec3 f0=mix(vec3(.037),base,metal*.87);
+    vec3 f0=mix(vec3(material==0 && skin>.5 ? .023 : .037),base,metal*.87);
     vec3 F=f0+(1.-f0)*pow(1.-max(dot(H,V),0.),5.);
     vec3 spec=D*F/(4.*mix(nv,1.,k)*mix(nl,1.,k));
     float ao=clamp(coat.x,.04,1.);
@@ -110,12 +218,40 @@ void main(){
     color+=diffuse*(ambient+indirect(N))*ao;
     vec3 R=reflect(-V,N);
     vec3 env=mix(vec3(.14,.108,.08),vec3(.6,.83,1.18),smoothstep(-.22,.38,R.y));
-    if(metal>.5) env=reflection(R,env);
+    if(metal>.5) env=mix(env,reflection(R,env),material==0?.4:1.);
     float cloth=float(abs(coat.y-3.)<.4);
     color+=cloth*pow(1.-nv,4.)*sqrt(base)*(.12+.32*sun);
-    color+=env*(f0+(1.-f0)*pow(1.-nv,5.))*(1.-rough*.73)*ao;
+    // At a tight lid fold the perturbed normal can turn away from the
+    // camera. Limit the grazing sky contribution to exposed skin.
+    float skyWeight=material==0 && skin>.5 && !iris ? smoothstep(.025,.36,nv)*ao : 1.;
+    color+=env*skyWeight*(f0+(1.-f0)*pow(1.-nv,5.))*(1.-rough*.73)*ao;
+    if(hair){
+        // A strand reflects in a cone around its axis. Use the lengthwise
+        // derivative of the ribbon, preserving the glint as the viewer turns.
+        vec3 T=vec3(.22,1.,-.3);
+        if(material==10){
+            vec3 axis=dFdy(uv.x)*dFdx(p)-dFdx(uv.x)*dFdy(p);
+            T=axis/max(length(axis),1e-12);
+        } else {
+            T=normalize(T-N*dot(T,N));
+        }
+        float glint=ridge(abs(dot(T,H))-.085,.16);
+        float rim=pow(1.-nv,3.);
+        float variation=material==0 ? locks(q,footprint) : 0.;
+        float fibre=material==10?1.:.4;
+        color=base*(ambient+direct*(.06+.18*nl)+indirect(N))*ao;
+        color+=fibre*(glint*direct*.012*(.18+nl)+vec3(.023,.029,.039)*rim)*ao;
+        color*=max(.12,1.+variation*1.6);
+        color+=vec3(.035,.039,.053)*ao*max(0.,N.y)*(.5+variation)*(.46+rim);
+    }
+    if(iris){
+        // Small corneal reflections of sky and sun above the shaded iris.
+        color+=vec3(.07,.085,.11)*smoothstep(.3,.67,R.y)*ao;
+        color+=vec3(.56,.55,.52)*pow(max(0.,dot(R,normalize(vec3(-.51,.42,.73)))),260.);
+    }
     float distanceToEye=length(p-eye);
     float mist=1.-exp(-max(0.,distanceToEye-5.)*.014);
     vec3 air=mix(vec3(.43,.59,.77),vec3(1.44,1.16,.85),pow(max(0.,dot(-V,L)),4.));
-    frag=vec4(mix(color,air,mist),1.);
+    float coverage=material==10?.84*(1.-uv.x*uv.x)*(1.-.6*uv.y):1.;
+    frag=vec4(mix(color,air,mist),coverage);
 }

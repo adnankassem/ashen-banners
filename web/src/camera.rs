@@ -3,6 +3,7 @@ use std::collections::HashSet;
 pub(super) struct Camera {
     x: f32,
     z: f32,
+    pub(super) fov: f32,
     pub(super) yaw: f32,
     pub(super) pitch: f32,
     height: f32,
@@ -15,6 +16,7 @@ impl Default for Camera {
         Self {
             x: -4.62,
             z: -0.12,
+            fov: 1.03,
             yaw: -0.25,
             pitch: -0.13,
             height: 1.57,
@@ -26,6 +28,15 @@ impl Default for Camera {
 }
 impl Camera {
     pub(super) fn focus(&mut self, i: usize) {
+        self.fov = 1.03;
+        if i == 7 {
+            self.x = -4.73;
+            self.z = -0.55;
+            self.pitch = 0.119;
+            self.yaw = -0.32;
+            self.fov = 0.408;
+            return;
+        }
         if i == 6 {
             self.x = -8.4;
             self.z = 0.2;
@@ -77,6 +88,21 @@ impl Camera {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn leaving_portrait_restores_wide_lens() {
+        let mut cam = Camera::default();
+        let wide = cam.fov;
+        cam.focus(7);
+        let (eye, direction) = cam.step(0.);
+        assert!(cam.fov < wide && direction.y > 0.);
+        assert!((eye.z + 1.54).abs() > 0.64);
+        for i in 0..7 {
+            cam.focus(7);
+            cam.focus(i);
+            assert_eq!(cam.fov, wide);
+        }
+    }
+
     use super::*;
 
     #[test]
