@@ -6,7 +6,13 @@ pub struct Draw {
     count: i32,
     material: i32,
 }
+pub enum Pass {
+    Static,
+    Moving,
+    Lit,
+}
 pub struct Stage {
+    pub motion: crate::motion::Motion,
     draws: Vec<Draw>,
     maps: Vec<Texture>,
 }
@@ -67,12 +73,17 @@ impl Stage {
     pub fn load(g: &Context) -> Self {
         unsafe {
             let mut data = &include_bytes!("../../build/ford.bin")[..];
+            let motion = crate::motion::Motion::read(&mut data);
             let mut maps = vec![];
             let mut draws = vec![];
             while !data.is_empty() {
                 let material = word(&mut data);
                 let vertices = word(&mut data);
-                let stride = if material == 0 { 68 } else { 56 };
+                let stride = if matches!(material, 0 | FIBRES) {
+                    64
+                } else {
+                    56
+                };
                 let count = word(&mut data);
                 let vao = g.create_vertex_array().unwrap();
                 g.bind_vertex_array(Some(vao));
@@ -91,9 +102,18 @@ impl Stage {
                     g.enable_vertex_attrib_array(i as u32);
                     g.vertex_attrib_pointer_f32(i as u32, n, FLOAT, false, stride, offset);
                 }
-                if material == 0 {
-                    g.enable_vertex_attrib_array(5);
-                    g.vertex_attrib_pointer_f32(5, 3, FLOAT, false, stride, 56);
+                if stride == 64 {
+                    for (slot, offset) in [(5, 56), (6, 60)] {
+                        g.enable_vertex_attrib_array(slot);
+                        g.vertex_attrib_pointer_f32(
+                            slot,
+                            4,
+                            UNSIGNED_BYTE,
+                            slot == 6,
+                            stride,
+                            offset,
+                        );
+                    }
                 }
                 draws.push(Draw {
                     vao,
@@ -110,14 +130,22 @@ impl Stage {
             g.bind_vertex_array(None);
             // Blend the tapered strands after all opaque surfaces have written depth.
             draws.sort_by_key(|draw| draw.material == FIBRES);
-            Self { maps, draws }
+            Self {
+                maps,
+                draws,
+                motion,
+            }
         }
     }
-    pub fn render(&self, g: &Context, p: Program, shadow: bool) {
+    pub fn render(&self, g: &Context, p: Program, pass: Pass) {
         unsafe {
             let loc = g.get_uniform_location(p, "material");
             for d in &self.draws {
-                if shadow && d.material == FIBRES {
+                if match pass {
+                    Pass::Static => matches!(d.material, 0 | FIBRES),
+                    Pass::Moving => d.material != 0,
+                    Pass::Lit => false,
+                } {
                     continue;
                 }
                 if d.material < 8 || d.material == 9 {
@@ -166,7 +194,15 @@ pub fn program(g: &Context, v: &str, f: &str) -> Program {
         );
         g.use_program(Some(p));
         for (i, key) in [
-            "paint", "bumps", "sunDepth", "flux", "face", "bounce", "hdr", "depth",
+            "paint",
+            "bumps",
+            "sunDepth",
+            "flux",
+            "face",
+            "bounce",
+            "hdr",
+            "depth",
+            "movingDepth",
         ]
         .iter()
         .enumerate()
@@ -185,16 +221,22 @@ pub fn matrix(g: &Context, p: Program, key: &str, m: Mat4) {
         );
     }
 }
+pub enum Surface {
+    Sun,
+    Depth,
+    Hdr,
+}
 pub struct Target {
     f: Framebuffer,
-    pub color: Texture,
+    pub color: Option<Texture>,
     pub depth: Texture,
     pub normal: Option<Texture>,
     w: i32,
     h: i32,
 }
 impl Target {
-    pub fn new(g: &Context, w: i32, h: i32, sun: bool) -> Self {
+    pub fn new(g: &Context, w: i32, h: i32, surface: Surface) -> Self {
+        let sun = matches!(surface, Surface::Sun);
         unsafe {
             let f = g.create_framebuffer().unwrap();
             g.bind_framebuffer(FRAMEBUFFER, Some(f));
@@ -206,7 +248,7 @@ impl Target {
                     g.tex_parameter_i32(
                         TEXTURE_2D,
                         param,
-                        if sun || slot == DEPTH_ATTACHMENT {
+                        if sun || (slot == DEPTH_ATTACHMENT && !matches!(surface, Surface::Depth)) {
                             NEAREST
                         } else {
                             LINEAR
@@ -219,8 +261,21 @@ impl Target {
                 g.framebuffer_texture_2d(FRAMEBUFFER, slot, TEXTURE_2D, Some(t), 0);
                 t
             };
-            let color = attach(COLOR_ATTACHMENT0, RGBA16F);
+            let color = if matches!(surface, Surface::Depth) {
+                g.draw_buffers(&[NONE]);
+                g.read_buffer(NONE);
+                None
+            } else {
+                Some(attach(COLOR_ATTACHMENT0, RGBA16F))
+            };
             let depth = attach(DEPTH_ATTACHMENT, DEPTH_COMPONENT24);
+            if matches!(surface, Surface::Depth) {
+                g.tex_parameter_i32(
+                    TEXTURE_2D,
+                    TEXTURE_COMPARE_MODE,
+                    COMPARE_REF_TO_TEXTURE as i32,
+                );
+            }
             let normal = sun.then(|| attach(COLOR_ATTACHMENT1, RGBA8));
             if sun {
                 g.draw_buffers(&[COLOR_ATTACHMENT0, COLOR_ATTACHMENT1]);
@@ -249,7 +304,9 @@ impl Target {
     pub fn delete(self, g: &Context) {
         unsafe {
             g.delete_framebuffer(self.f);
-            g.delete_texture(self.color);
+            if let Some(t) = self.color {
+                g.delete_texture(t);
+            }
             g.delete_texture(self.depth);
             if let Some(t) = self.normal {
                 g.delete_texture(t);

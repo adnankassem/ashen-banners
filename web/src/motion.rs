@@ -1,0 +1,89 @@
+use glam::{Mat3, Mat4, Quat, Vec3};
+
+const BONES: usize = 60;
+struct Joint {
+    rotation: Quat,
+    position: Vec3,
+}
+pub struct Motion {
+    frames: Vec<[Joint; BONES]>,
+    dt: f32,
+}
+
+impl Motion {
+    pub fn read(data: &mut &[u8]) -> Self {
+        let mut word = || {
+            let (head, tail) = data.split_at(4);
+            *data = tail;
+            head.try_into().unwrap()
+        };
+        let count = u32::from_le_bytes(word());
+        let dt = f32::from_le_bytes(word());
+        let mut column = || Vec3::from_array(std::array::from_fn(|_| f32::from_le_bytes(word())));
+        let frames = (0..count)
+            .map(|_| {
+                std::array::from_fn(|_| {
+                    let basis = Mat3::from_cols(column(), column(), column());
+                    Joint {
+                        rotation: Quat::from_mat3(&basis).normalize(),
+                        position: column(),
+                    }
+                })
+            })
+            .collect();
+        Self { frames, dt }
+    }
+    pub fn duration(&self) -> f32 {
+        self.frames.len() as f32 * self.dt
+    }
+    pub fn sample(&self, seconds: f32) -> [f32; BONES * 16] {
+        let phase = seconds / self.dt;
+        let i = phase as usize % self.frames.len();
+        let j = (i + 1) % self.frames.len();
+        let t = phase.fract();
+        let mut palette = [0.; BONES * 16];
+        for ((a, b), out) in self.frames[i]
+            .iter()
+            .zip(&self.frames[j])
+            .zip(palette.as_chunks_mut::<16>().0)
+        {
+            let m = Mat4::from_rotation_translation(
+                a.rotation.slerp(b.rotation, t),
+                a.position.lerp(b.position, t),
+            );
+            out.copy_from_slice(&m.to_cols_array());
+        }
+        palette
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn last_interval_preserves_rigid_lengths_and_returns_to_start() {
+        let mut bytes = 2_u32.to_le_bytes().to_vec();
+        bytes.extend(0.5_f32.to_le_bytes());
+        for m in [
+            Mat4::IDENTITY,
+            Mat4::from_rotation_translation(Quat::from_rotation_y(1.5), Vec3::X),
+        ] {
+            for _ in 0..BONES {
+                for col in m.to_cols_array_2d() {
+                    for x in &col[..3] {
+                        bytes.extend(x.to_le_bytes());
+                    }
+                }
+            }
+        }
+        bytes.push(77);
+        let mut data = &bytes[..];
+        let motion = Motion::read(&mut data);
+        assert_eq!(data, [77]);
+        let halfway = motion.sample(0.75);
+        let last = Mat4::from_cols_slice(&halfway[16 * (BONES - 1)..]);
+        assert!((last.determinant() - 1.).abs() < 1e-5);
+        assert_eq!(last.w_axis.x, 0.5);
+        assert_eq!(motion.sample(0.), motion.sample(motion.duration()));
+    }
+}

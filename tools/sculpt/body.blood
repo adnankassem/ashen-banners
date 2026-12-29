@@ -148,18 +148,28 @@ pub fn Fist.at(f: Fist, q: scene.V3) -> f32 {
 }
 
 /// The bare right arm and its hand.
-pub fn arm_and_fist(skin: scene.V3) -> Raw {
+pub fn arm_and_fist(skin: scene.V3) -> Raw { gripping_arm(skin, HAND) }
+
+fn gripping_arm(skin: scene.V3, size: f32) -> Raw {
     let f = Fist.new()
     let place = scene.first_place(scene.B_ARM_R + 1)
     let wrist = scene.UPPER_ARM + scene.FOREARM
-    let m = solid(Room { lo: v(-0.120, -0.780, -0.120), hi: v(0.125, -0.190, 0.125), cell: 0.0021 }, { q =>
+    let m = solid(Room { lo: v(-0.120, -0.780, -0.120), hi: v(0.125, -0.190, 0.125), cell: if size < HAND { 0.00155 } else { 0.0021 } }, { q =>
         let d = hi(arm(q), q.y + 0.222)
         // Nothing shows under the bracer, so nothing is there to poke through it.
         d = cut(d, ab(q.y + 0.452) - 0.060)
-        if q.y > 0.0 - wrist + 0.06 { d } else { blend(d, f.at(q.add(v(0.0, wrist, 0.0)).mul(1.0 / HAND)) * HAND, 0.010) }
+        if q.y > 0.0 - wrist + 0.06 { return d }
+        let h = q.add(v(0.0, wrist, 0.0)).mul(1.0 / size)
+        let closed = f.at(h)
+        if size < HAND {
+            // A channel through the palm for the wrapped shaft, with the pads just touching it.
+            let radius = v(0.0, h.y - GRIP.y, h.z - GRIP.z).length()
+            closed = carve(closed, radius - SHAFT + 0.0008, 0.0012)
+        }
+        blend(d, closed * size, 0.010)
     })
     m.paint({ s =>
-        let q = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / HAND)
+        let q = s.p.add(v(0.0, wrist, 0.0)).mul(1.0 / size)
         Paint { col: if q.y < 0.02 { f.flesh(skin, q, s) } else { skin.mul(1.0 - 0.55 * s.dent + 0.10 * s.edge) }, mat: scene.SKIN }
     })
     m.place(place)

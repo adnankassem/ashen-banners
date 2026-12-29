@@ -8,6 +8,7 @@ pub(super) struct Camera {
     pub(super) pitch: f32,
     height: f32,
     phase: f32,
+    pub(super) paused: bool,
     pub(super) gi: bool,
     pub(super) keys: HashSet<String>,
 }
@@ -22,6 +23,7 @@ impl Default for Camera {
             height: 1.57,
             phase: 0.,
             gi: true,
+            paused: false,
             keys: HashSet::new(),
         }
     }
@@ -29,12 +31,20 @@ impl Default for Camera {
 impl Camera {
     pub(super) fn focus(&mut self, i: usize) {
         self.fov = 1.03;
+        if i == 8 {
+            self.x = -4.08;
+            self.z = 1.03;
+            self.pitch = -0.16;
+            self.yaw = -0.49;
+            self.fov = 1.13;
+            return;
+        }
         if i == 7 {
             self.x = -4.73;
             self.z = -0.55;
-            self.pitch = 0.119;
+            self.pitch = 0.038;
             self.yaw = -0.32;
-            self.fov = 0.408;
+            self.fov = 0.48;
             return;
         }
         if i == 6 {
@@ -92,6 +102,7 @@ mod tests {
     fn leaving_portrait_restores_wide_lens() {
         let mut cam = Camera::default();
         let wide = cam.fov;
+        assert!(!cam.paused);
         cam.focus(7);
         let (eye, direction) = cam.step(0.);
         assert!(cam.fov < wide && direction.y > 0.);

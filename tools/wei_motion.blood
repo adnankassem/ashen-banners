@@ -1,0 +1,117 @@
+/// A planted guard drill for the ford. Both the visibility bake and browser
+/// animation sample this same rig, including the cloth simulation.
+namespace tools.warden
+
+pub const FRAMES: u64 = 360
+pub const SCALE: f32 = 1.13
+const HOLD: sim.V2 = sim.V2 { x: 0.17, y: -0.34 }
+
+priv fn stance(t: f32) -> scene.Stance {
+    let breath = std.f32.sin(t * sim.TAU / 3.0)
+    let ready = scene.Stance {
+        hips: scene.v3(-0.02, 0.925, 0.0), turn: scene.v3(-0.17, 0.018, 0.0)
+        chest: scene.v3(0.07, 0.042, 0.0), look: scene.v3(0.0, 0.055, 0.0)
+        foot_r: scene.v3(-0.13, 0.10, 0.30), foot_l: scene.v3(0.15, 0.10, -0.25)
+        step_r: sim.v2(-0.60, 0.0), step_l: sim.v2(0.25, 0.0), knees: sim.v2(0.59, 0.32)
+        arms: scene.v3(0.37, 1.19, 0.10), aim: scene.v3(-1.64, 0.68, 0.25), hold: HOLD, elbows: sim.v2(0.89, 0.72)
+    }
+    let high = scene.Stance {
+        hips: scene.v3(-0.054, 0.89, 0.065), turn: scene.v3(-0.32, 0.05, -0.04)
+        chest: scene.v3(-0.09, 0.045, 0.045), look: scene.v3(-0.18, 0.02, 0.0)
+        arms: scene.v3(0.42, 1.36, 0.125), aim: scene.v3(-1.39, 0.9, -0.23), elbows: sim.v2(1.15, 0.9), ..ready
+    }
+    let low = scene.Stance {
+        hips: scene.v3(0.045, 0.83, -0.06), turn: scene.v3(0.17, 0.11, 0.03)
+        chest: scene.v3(0.12, 0.105, -0.046), look: scene.v3(0.17, 0.16, 0.0)
+        arms: scene.v3(0.58, 1.18, 0.06), aim: scene.v3(-1.04, 0.21, 0.65), elbows: sim.v2(0.8, 1.05), ..ready
+    }
+    let s = ready.mix(high, std.f32.smoothstep(0.9, 2.35, t)).mix(low, std.f32.smoothstep(2.42, 3.34, t)).mix(ready, std.f32.smoothstep(3.75, 5.65, t))
+    s.chest.y += 0.013 * breath
+    s.hips.y += 0.004 * breath
+    s.arms.y += 0.012 * breath
+    s.aim.y += 0.016 * breath
+    s
+}
+
+/// Warm up one full cycle. Reset only the wind phase when the drill repeats.
+pub struct Drill { swing: scene.Swing, strands: Vec<scene.Strand> }
+
+pub fn Drill.new() -> Drill {
+    let d = Drill { swing: scene.Swing.new(), strands: scene.wei_strands() }
+    for i in 0..FRAMES { let _ = d.frame(i) }
+    move d
+}
+
+pub fn Drill.frame(mut d: Drill, i: u64) -> [scene.Mat; 60] {
+    let t = i.to_f32() * sim.DT
+    let build = scene.Build { hand: SCALE / 1.42 }
+    let bones = stance(t).solve_as(build)
+    let breeze = std.f32.sin(t * sim.TAU / 6.0)
+    let wind = scene.v3(-0.95 - 0.65 * breeze, 0.0, 0.48 + 0.22 * breeze)
+    d.swing.t = t
+    d.swing.step(d.strands, mut bones, build, wind, 0.0, sim.DT)
+    let blink = 1.0 - std.f32.smoothstep(0.0, 0.105, sim.fabs(t - 4.45))
+    scene.WEI_EYES.set(mut bones, blink, sim.v2(breeze * 0.3, 0.0))
+    bones
+}
+
+pub fn poses() -> Vec<Vec<scene.Mat>> {
+    let d = Drill.new()
+    let out: Vec<Vec<scene.Mat>> = []
+    for i in 0..FRAMES {
+        let b = d.frame(i)
+        if i == 0 || i == 140 || i == 207 || i == 267 {
+            let pose: Vec<scene.Mat> = []
+            for m in b { pose.push(m) }
+            out.push(move pose)
+        }
+    }
+    move out
+}
+
+test "both palms stay on the shaft and the tassel stays on the socket" {
+    let d = Drill.new()
+    let socket = scene.first_place(scene.B_WEAPON).point(scene.v3(0.605, -0.052, 0.0))
+    for i in 0..FRAMES {
+        let b = d.frame(i)
+        let tool = b[scene.B_WEAPON].after(scene.first_place(scene.B_WEAPON))
+        for arm in [scene.B_ARM_R, scene.B_ARM_L] {
+            let hand = arm + 3
+            let side: f32 = if arm == scene.B_ARM_R { 1.0 } else { -1.0 }
+            let at = if arm == scene.B_ARM_R { HOLD.x } else { HOLD.y }
+            let palm = scene.first_place(hand).point(scene.v3(0.0, -0.094, -0.014 * side).mul(SCALE))
+            let miss = b[hand].point(palm).sub(tool.point(scene.v3(at, 0.0, 0.0)))
+            assert miss.length() < 0.001
+        }
+        assert b[scene.WEI_TASSEL].point(socket).sub(b[scene.B_WEAPON].point(socket)).length() < 0.00001
+    }
+}
+
+test "Wei plants both feet and every hanging layer stays joined through the loop" {
+    let d = Drill.new()
+    let first = d.frame(0)
+    let swing: f32 = 0.0
+    let tip = scene.first_place(scene.B_WEAPON).point(scene.v3(0.605, -0.272, 0.0))
+    for i in 1..FRAMES + 1 {
+        let b = d.frame(i % FRAMES)
+        for foot in [scene.B_LEG_R + 2, scene.B_LEG_L + 2] {
+            assert b[foot].t.sub(first[foot].t).length() < 0.0001
+        }
+        for strand in d.strands {
+            let parent = b[strand.from]
+            for j in 0..strand.n {
+                let child = b[strand.bone + j]
+                let pivot = strand.joint[j]
+                assert child.point(pivot).sub(parent.point(pivot)).length() < 0.0001
+                let end = strand.joint[j + 1]
+                if i == FRAMES {
+                    assert child.point(end).sub(first[strand.bone + j].point(end)).length() < 0.001
+                }
+                parent = child
+            }
+        }
+        let tail = b[scene.WEI_TASSEL + 1].point(tip)
+        swing = sim.fmax(swing, tail.sub(b[scene.B_WEAPON].point(tip)).length())
+    }
+    assert swing > 0.10
+}

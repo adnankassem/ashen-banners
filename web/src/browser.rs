@@ -31,36 +31,56 @@ pub fn start() {
     let g = Context::from_webgl2_context(ctx);
     let stage = Stage::load(&g);
     let bake = program(&g, MESH, include_str!("sun.frag"));
+    let shadow = program(&g, MESH, "#version 300 es\nvoid main(){}");
     let gather = program(&g, QUAD, include_str!("gather.frag"));
     let lit = program(&g, MESH, include_str!("lit.frag"));
     let sky = program(&g, QUAD, include_str!("sky.frag"));
     let finish = program(&g, QUAD, include_str!("film.frag"));
-    let sun = Target::new(&g, 3072, 3072, true);
-    let probes = Target::new(&g, 128, 48 * 32, false);
+    let sun = Target::new(&g, 3072, 3072, Surface::Sun);
+    let moving = Target::new(&g, 1536, 1536, Surface::Depth);
+    let probes = Target::new(&g, 128, 48 * 32, Surface::Hdr);
     let dir = Vec3::new(-0.68, 0.62, 0.52).normalize();
     let light = Mat4::orthographic_rh_gl(-14., 14., -14., 14., 1., 61.)
         * Mat4::look_at_rh(dir * 31., Vec3::ZERO, Vec3::Y);
+    let centre = Vec3::new(-5., 1.65, -1.54);
+    let moving_light = Mat4::orthographic_rh_gl(-2.25, 2.25, -2.25, 2.25, 0.1, 12.1)
+        * Mat4::look_at_rh(centre + dir * 6., centre, Vec3::Y);
     unsafe {
+        g.use_program(Some(shadow));
+        matrix(&g, shadow, "vp", moving_light);
         sun.begin(&g);
         g.enable(glow::DEPTH_TEST);
         g.use_program(Some(bake));
         matrix(&g, bake, "vp", light);
-        stage.render(&g, bake, true);
+        stage.render(&g, bake, Pass::Static);
         probes.begin(&g);
         g.disable(glow::DEPTH_TEST);
         bind(&g, 2, sun.depth);
-        bind(&g, 3, sun.color);
+        bind(&g, 3, sun.color.unwrap());
         bind(&g, 4, sun.normal.unwrap());
         g.use_program(Some(gather));
         matrix(&g, gather, "light", light);
         matrix(&g, gather, "inverseLight", light.inverse());
         g.draw_arrays(glow::TRIANGLES, 0, 3);
-        bind(&g, 5, probes.color);
+        bind(&g, 5, probes.color.unwrap());
         g.use_program(Some(lit));
         matrix(&g, lit, "light", light);
+        matrix(&g, lit, "movingLight", moving_light);
+        bind(&g, 8, moving.depth);
     }
     let input = Rc::new(RefCell::new(Camera::default()));
     let hash = win.location().hash().unwrap_or_default();
+    let (hash, instant) = hash
+        .split_once('@')
+        .map_or((hash.as_str(), None), |(name, t)| {
+            (
+                name,
+                t.parse::<f32>()
+                    .ok()
+                    .filter(|t| (0.0..stage.motion.duration()).contains(t)),
+            )
+        });
+    input.borrow_mut().paused = instant.is_some();
     if let Some(index) = [
         "#wei",
         "#luo",
@@ -70,6 +90,7 @@ pub fn start() {
         "#gu",
         "#bridge",
         "#portrait",
+        "#drill",
     ]
     .iter()
     .position(|name| *name == hash)
@@ -94,6 +115,9 @@ pub fn start() {
             if e.repeat() {
                 return;
             }
+            if key == "Space" {
+                cam.paused = !cam.paused;
+            }
             if key == "KeyH" {
                 let _ = help.class_list().toggle("hidden");
             }
@@ -103,7 +127,7 @@ pub fn start() {
             if let Some(i) = key
                 .strip_prefix("Digit")
                 .and_then(|s| s.parse::<usize>().ok())
-                .filter(|n| (1..=8).contains(n))
+                .filter(|n| (1..=9).contains(n))
             {
                 cam.focus(i - 1);
             }
@@ -136,9 +160,11 @@ pub fn start() {
     });
     canvas.set_onmousemove(Some(motion.as_ref().unchecked_ref()));
     motion.forget();
-    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  8 portrait  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
+    status.set_text_content(Some("Click to look  ·  WASD walk  ·  1–6 champions  ·  7 bridge  ·  8 portrait  ·  9 drill  ·  Space pause  ·  C crouch  ·  G bounce light  ·  H hide  ·  Esc release"));
     let mut hdr = None::<Target>;
     let mut prev = 0.;
+    let mut seconds = instant.unwrap_or(0.);
+    let mut dirty = true;
     let mut exposure = 1.;
     let frame = Rc::new(RefCell::new(None::<Closure<dyn FnMut(f64)>>));
     let next = frame.clone();
@@ -159,9 +185,29 @@ pub fn start() {
             if let Some(t) = hdr.take() {
                 t.delete(&g);
             }
-            hdr = Some(Target::new(&g, w, h, false));
+            hdr = Some(Target::new(&g, w, h, Surface::Hdr));
         }
         let target = hdr.as_ref().unwrap();
+        if !cam.paused {
+            seconds = (seconds + dt) % stage.motion.duration();
+            dirty = true;
+        }
+        if dirty {
+            let pose = stage.motion.sample(seconds);
+            for p in [lit, shadow] {
+                g.use_program(Some(p));
+                g.uniform_matrix_4_f32_slice(
+                    g.get_uniform_location(p, "bones[0]").as_ref(),
+                    false,
+                    &pose,
+                );
+            }
+            moving.begin(&g);
+            g.enable(glow::DEPTH_TEST);
+            stage.render(&g, shadow, Pass::Moving);
+            g.disable(glow::DEPTH_TEST);
+            dirty = false;
+        }
         target.begin(&g);
         let vp = Mat4::perspective_rh_gl(cam.fov, w as f32 / h as f32, 0.032, 240.)
             * Mat4::look_to_rh(eye, look, Vec3::Y);
@@ -182,13 +228,13 @@ pub fn start() {
                     if cam.gi { 1. } else { 0. },
                 );
                 g.enable(glow::DEPTH_TEST);
-                stage.render(&g, p, false);
+                stage.render(&g, p, Pass::Lit);
                 g.disable(glow::DEPTH_TEST);
             }
         }
         g.bind_framebuffer(glow::FRAMEBUFFER, None);
         g.use_program(Some(finish));
-        bind(&g, 6, target.color);
+        bind(&g, 6, target.color.unwrap());
         bind(&g, 7, target.depth);
         exposure +=
             (1.05 - 0.46 * look.y.max(0.) - 0.34 * dir.dot(look).max(0.).powi(6) - exposure)

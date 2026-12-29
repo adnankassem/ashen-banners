@@ -5,8 +5,9 @@ in vec3 p,n,tint,coat;
 in vec3 rest;
 in vec2 uv;
 uniform vec3 eye;
-uniform mat4 light;
+uniform mat4 light,movingLight;
 uniform sampler2D paint,bumps,sunDepth,bounce,flux,face;
+uniform highp sampler2DShadow movingDepth;
 uniform highp int material;
 uniform float gi;
 out vec4 frag;
@@ -121,6 +122,16 @@ float locks(vec3 q,float footprint){
     float hair=mottling(vec3(across*1100.+wave*1.7,lengthwise*38.,2.));
     return .58*(wave-.5)+1.42*(hair-.5)*(1.-smoothstep(.0003,.0019,footprint));
 }
+float movingShadow(vec3 N){
+    vec3 q=(movingLight*vec4(p+N*.003,1.)).xyz*.5+.5;
+    if(any(greaterThan(abs(q-.5),vec3(.498)))) return 1.;
+    float sum=0.;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        vec2 uvShadow=q.xy+vec2(x,y)/vec2(textureSize(movingDepth,0));
+        sum+=texture(movingDepth,vec3(uvShadow,q.z-.00021));
+    }
+    return sum/9.;
+}
 float visibility(vec3 N){
     vec3 q=(light*vec4(p+N*.013,1.)).xyz*.5+.5;
     if(any(greaterThan(abs(q.xy-.5),vec2(.498)))) return 1.;
@@ -210,7 +221,7 @@ void main(){
     vec3 spec=D*F/(4.*mix(nv,1.,k)*mix(nl,1.,k));
     float ao=clamp(coat.x,.04,1.);
     vec3 diffuse=base*(1.-.84*metal);
-    float sun=visibility(normalize(n));
+    float sun=min(visibility(normalize(n)),movingShadow(normalize(n)));
     vec3 direct=vec3(5.8,4.34,2.88)*sun;
     vec3 wrap=mix(vec3(nl),max(vec3(0.),(dot(N,L)+vec3(.35,.17,.11))/vec3(1.35,1.17,1.11)),skin);
     vec3 color=direct*(diffuse*wrap/3.14159+spec*nl)*mix(.45,1.,ao);
