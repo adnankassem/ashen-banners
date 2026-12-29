@@ -5,7 +5,8 @@ set -eu
 [ -d "$1" ] || { echo "no folder $1" >&2; exit 1; }
 chrome=$(command -v google-chrome || echo "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 work=$(mktemp -d)
-trap 'kill $chrome_pid $server_pid 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$work"' EXIT
+# Chrome may still be writing to its profile, and what is left there harms nothing.
+trap 'kill $chrome_pid $server_pid 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$work" 2>/dev/null || true' EXIT
 chrome_pid=
 python3 -m http.server 8139 --bind 127.0.0.1 -d "$1" >/dev/null 2>&1 &
 server_pid=$!
