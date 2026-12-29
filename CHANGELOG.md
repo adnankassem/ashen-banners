@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.11.0](https://github.com/jackmcpickle/ashen-banners/compare/99b5c38bf89418a4c77b551eeaa595f6b3a4eca0..v0.11.0) - 2026-12-29
+#### Features
+- fill the screen from the pause menu, by click or with F (#10) - ([c40e4b4](https://github.com/jackmcpickle/ashen-banners/commit/c40e4b4f745f58448c629e20afe7941a4b1815f3)) - Jack McNicol, Claude Opus 5.6
+#### Bug Fixes
+- Luo Qing's Parting Cut strikes everyone in reach before she springs back (#9) - ([99b5c38](https://github.com/jackmcpickle/ashen-banners/commit/99b5c38bf89418a4c77b551eeaa595f6b3a4eca0)) - Jack McNicol, Claude Opus 5.6, Claude Opus 5.6
+
+- - -
+
 ## [v0.10.0](https://github.com/jackmcpickle/ashen-banners/compare/fd4710d2ccb6b9957d88d6050fb37c937b2fc771..v0.10.0) - 2026-12-29
 #### Features
 - champions and their talents evened out after the new skills - ([03d2633](https://github.com/jackmcpickle/ashen-banners/commit/03d2633d522ee2128867b071381887299b333174)) - Jack McNicol, Claude Opus 5.6
