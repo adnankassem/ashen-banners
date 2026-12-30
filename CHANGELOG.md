@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.12.0](https://github.com/jackmcpickle/ashen-banners/compare/57d7ccca5cac1794f1fc90d419d83c7168514ce0..v0.12.0) - 2026-12-30
+#### Features
+- play the whole game in a browser (#11) - ([aa7b68f](https://github.com/jackmcpickle/ashen-banners/commit/aa7b68ffc5179325a5ba2b884cb0c45e0802ea34)) - Jack McNicol, Claude Opus 5.6
+
+- - -
+
 ## [v0.11.0](https://github.com/jackmcpickle/ashen-banners/compare/908c7bbb4d0e7d50df7c691e2a796dbf2ea39889..v0.11.0) - 2026-12-29
 #### Features
 - fill the screen from the pause menu, by click or with F (#10) - ([42fa703](https://github.com/jackmcpickle/ashen-banners/commit/42fa7036b2157e7856f070f1d029548a6434b689)) - Jack McNicol, Claude Opus 5.6
