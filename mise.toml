@@ -39,8 +39,19 @@ description = "Build the app and its disk image"
 run = "sh tools/dmg.sh"
 
 [tasks.web]
-description = "Build the browser scene as a static site in web/dist"
+description = "Build the Jade Ford scene as a static page in web/dist"
 run = "sh web/run.sh build"
+
+[tasks.play]
+description = "Build the game as a static page in play/dist"
+# Side by side on a cold cache, one Blood command can evict the other.
+wait_for = ["web"]
+run = "sh play/run.sh build"
+
+[tasks.site]
+description = "Build the whole website in build/site: the game, with the Jade Ford scene in ford"
+depends = ["web", "play"]
+run = ["rm -rf build/site", "cp -R play/dist build/site", "cp -R web/dist build/site/ford"]
 
 [tasks."lint:blood"]
 description = "Strict Blood lint: no advice and no dead code"

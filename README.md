@@ -16,7 +16,8 @@ Last Bell to win. Written in [Blood](https://github.com/anomalyco/blood), drawn 
 
 ## Play
 
-Walk among the champions at Jade Ford [in a desktop browser](https://jackmcpickle.github.io/ashen-banners/) (a scene, about 88 MB, not the whole game).
+Play it [in a desktop browser](https://jackmcpickle.github.io/ashen-banners/), with a keyboard and a mouse. It loads about 40 MB. You can also
+[walk among the champions at Jade Ford](https://jackmcpickle.github.io/ashen-banners/ford/) (88 MB).
 
 Download the disk image from [Releases](https://github.com/jackmcpickle/ashen-banners/releases), open it and drag the
 game to Applications. It needs an Apple Silicon Mac with macOS 15 or later. The app isn't notarized, so the
