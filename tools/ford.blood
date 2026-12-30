@@ -1,0 +1,151 @@
+/// The ford stream starts with a loop of 60-bone poses, then a series of draws.
+/// Each draw has a material, two counts, 14 floats per vertex, optional weights and u32 indices.
+namespace tools.ford
+// Only Wei carries live weights. Keep the four bone numbers and influences
+// packed as bytes. The rest of the kit stays in world space.
+priv fn weights(mut out: Vec<u8>, v: scene.Point) {
+    for b in v.bones { out.push(b) }
+    for w in v.weights { out.push(w) }
+}
+
+priv fn animation(mut out: Vec<u8>, base: scene.Mat) {
+    let drill = tools.warden.Drill.new()
+    out.push_u32_le(tools.warden.FRAMES.to_u32())
+    out.push_u32_le(sim.DT.to_bits())
+    for i in 0..tools.warden.FRAMES {
+        let bones = drill.frame(i)
+        for b in bones {
+            let m = base.after(b)
+            for axis in [m.x, m.y, m.z, m.t] {
+                for f in [axis.x, axis.y, axis.z] { out.push_u32_le(f.to_bits()) }
+            }
+        }
+    }
+}
+
+priv fn channel(a: u8, b: u8) -> f32 { (a.to_f32() + 256.0 * b.to_f32()) / 65535.0 }
+
+priv fn emit(mut out: Vec<u8>, l: scene.Level, m: scene.Mat, bones: [scene.Mat; 60], material: u32, painted: bool) {
+    for x in [material, l.verts.len().to_u32(), l.idx.len().to_u32()] { out.push_u32_le(x) }
+    for v in l.verts {
+        let pos = scene.v3(v.x, v.y, v.z)
+        let normal = scene.v3(v.normal[0].to_f32(), v.normal[1].to_f32(), v.normal[2].to_f32())
+        let p = m.point(pos)
+        let n = m.dir(normal)
+        let a = v.color
+        let col = scene.v3(a[0].to_f32(), a[1].to_f32(), a[2].to_f32()).mul(1.0 / 255.0)
+        col = scene.v3(col.x * col.x, col.y * col.y, col.z * col.z)
+        let ao = a[3].to_f32() / 255.0
+        let u = p.x / 5.0
+        let t = p.z / 5.0
+        if material == 0 {
+            p = pos
+            n = normal
+        } else if material < 6 {
+            p = scene.v3(0.0, 0.0, 0.0)
+            n = p
+            for j in 0..4u64 {
+                let b = bones[v.bones[j].to_u64()]
+                let w = v.weights[j].to_f32() / 255.0
+                p = p.add(b.point(pos).mul(w))
+                n = n.add(b.dir(normal).mul(w))
+            }
+            // Follow the camber at each sole and blend back to the solved pose at the knees.
+            let arch = scene.bridge_rise(p.x) - scene.bridge_rise(m.t.x)
+            p.y += arch * (1.0 - std.f32.smoothstep(0.12, 0.50, p.y - m.t.y))
+        }
+        if material < 6 {
+            let dye = v.surface[1].to_f32() / 255.0
+            let tint = if material % 2 == 0 { scene.v3(0.035, 0.31, 0.29) } else { scene.v3(0.57, 0.045, 0.024) }
+            col = scene.v3(1.0, 1.0, 1.0).mul(1.0 - dye).add(tint.mul(dye))
+            ao = v.normal[3].to_f32() / 127.0
+            u = channel(a[0], a[1])
+            t = channel(a[2], a[3])
+        } else if painted {
+            u = channel(a[0], a[1])
+            t = channel(a[2], a[3])
+            col = scene.v3(v.bones[1].to_f32(), v.bones[2].to_f32(), v.bones[3].to_f32()).mul(1.0 / 255.0)
+            col = scene.v3(col.x * col.x, col.y * col.y, col.z * col.z)
+            ao = v.normal[3].to_f32() / 127.0
+        }
+        if material == 8 && v.surface[0] == 8 { col = scene.v3(col.x * 0.16, col.y * 0.31, col.z * 0.06) }
+        if material == 7 && v.surface[0] == 8 { col = scene.v3(col.x * 0.09, col.y * 0.20, col.z * 0.08) }
+        n = n.norm()
+        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, t, col.x, col.y, col.z, ao, v.surface[0].to_f32(), v.surface[2].to_f32() / 255.0] { out.push_u32_le(x.to_bits()) }
+        if material == 0 { weights(mut out, v) }
+    }
+    for i in l.idx { out.push_u32_le(i) }
+}
+
+priv fn blocks(mut out: Vec<u8>, size: u32, data: [u8]) {
+    out.push_u32_le(size)
+    out.push_u32_le(data.len().to_u32())
+    for b in data { out.push(b) }
+}
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<u8> = []
+    let cast = scene.Cast.new()
+    for id in 0..6u64 {
+        let a = scene.Asset.parse(std.sys.Fs.read(if id == 0 { "build/wei-portrait.abm" } else { scene.model_file(id) })?)?
+        let x = (id / 2).to_f32() * 5.0 - 5.0
+        let side: f32 = if id % 2 == 0 { -1.0 } else { 1.0 }
+        let m = scene.Mat.at(scene.v3(x, scene.bridge_rise(x) + 0.045, side * 1.54)).rot_y(side * 1.57)
+        if id == 0 {
+            animation(mut out, m)
+            emit(mut out, a.levels[0], m, [scene.Mat.id(); 60], 0, false)
+        } else {
+            for k in 0..100u64 { cast.step(id, id, sim.Unit {}, sim.Move {}, m, k.to_f32() * sim.DT, sim.DT) }
+            emit(mut out, a.levels[0], m, cast.bones(id, m, 1.0), id.to_u32(), false)
+        }
+        for pic in a.maps { blocks(mut out, pic.w, pic.blocks) }
+        if id == 0 { fibres(mut out, a.levels[0]) }
+    }
+    for name in ["paving", "leaves", "rock"] {
+        let tile = scene.Tile.parse(std.sys.Fs.read("assets/tiles/$name.abt")?)?
+        blocks(mut out, tile.size, tile.colour)
+        blocks(mut out, tile.size, tile.normal)
+    }
+    let empty = [scene.Mat.id(); 60]
+    for k in [scene.K_ROAD, scene.K_BRIDGE, scene.K_WALLS, scene.K_PAVILION, scene.K_BAMBOO, scene.K_PENNANT] {
+        let (verts, idx) = scene.to_model(scene.kit_part(k, 0))
+        let l = scene.Level { verts: move verts, idx: move idx }
+        if k == scene.K_ROAD { emit(mut out, l, scene.Mat.id(), empty, 6, false) }
+        else if k == scene.K_PAVILION || k == scene.K_BAMBOO || k == scene.K_PENNANT {
+            for s in [-1.0f32, 1.0] {
+                if k == scene.K_PAVILION { emit(mut out, l, scene.Mat.at(scene.v3(14.0 * s, -1.0, 0.0)), empty, 8, false) }
+                else {
+                    for z in [-1.0f32, 1.0] { emit(mut out, l, scene.Mat.at(scene.v3(s * 10.6, 0.0, z * 3.5)), empty, 8, false) }
+                }
+            }
+        } else { emit(mut out, l, scene.Mat.id(), empty, 8, false) }
+    }
+    for (k, m) in scene.bridge_stones() {
+        let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(k)}.abm")?)?
+        emit(mut out, a.levels[0], m, empty, 8, a.maps.len() > 0)
+    }
+    // River islets.
+    let pine = scene.grown(scene.K_CLOUD_PINE, 0)
+    for i in 0..20u64 {
+        let s: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let x = (i / 2).to_f32() * 4.0 - 18.0
+        let z = s * (10.0 + (i * 7 % 9).to_f32())
+        let scale = 1.2 + (i % 4).to_f32() * 0.42
+        let m = scene.Mat.at(scene.v3(x, -0.94, z)).rot_y(i.to_f32() * 1.7)
+        let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(scene.K_BOULDER + i % 3)}.abm")?)?
+        emit(mut out, a.levels[1], m.scale(scale * 1.6, scale, scale), empty, 9, a.maps.len() > 0)
+        if i % 3 != 0 {
+            let h = scale * 0.75
+            emit(mut out, pine, m.move_by(0.0, scale * 0.7, 0.0).scale(h, h, h), empty, 7, true)
+        }
+    }
+    for i in 0..24u64 {
+        let k = scene.K_PEAK + i % 3
+        let a = scene.Asset.parse(std.sys.Fs.read("assets/${scene.kit_file(k)}.abm")?)?
+        let angle = i.to_f32() * 2.4
+        let r = 46.0 + (i % 5).to_f32() * 12.0
+        let m = scene.Mat.id().rot_y(angle).move_by(r, -2.0, 0.0).rot_y(angle).scale(0.42, r * 0.0033, 0.42)
+        emit(mut out, a.levels[1], m, empty, 9, a.maps.len() > 0)
+    }
+    std.sys.Fs.write("build/ford.bin", out)?
+}
