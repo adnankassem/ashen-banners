@@ -21,6 +21,11 @@ struct View {
     gold: f32
     fury: f32
     respawn: f32
+    assists: u32
+    dash: f32
+    cooldowns: Vec<f32>
+    ranks: Vec<u8>
+    inventory: Vec<u8>
     units: Vec<Body>
 }
 
@@ -46,7 +51,19 @@ priv fn Match.state(m: Match) -> str {
         }
         units.push(Body { kind, ally: u.team is .Jade, x: u.pos.x, y: u.pos.y, hp: u.hp, max_hp: u.max_hp })
     }
-    std.json.encode<View>(View { tick: m.w.tick, winner, level: h.level, kills: h.kills, deaths: h.deaths, gold: h.gold, fury: h.fury, respawn: sim.fmax(0.0, h.respawn), units: move units })
+    let cooldowns: Vec<f32> = []
+    let ranks: Vec<u8> = []
+    let inventory: Vec<u8> = []
+    for k in 0..4u64 {
+        cooldowns.push(sim.fmax(0.0, h.cool[k]))
+        ranks.push(h.ranks[k])
+    }
+    for item in h.items { if item != sim.NO_ITEM { inventory.push(item) } }
+    std.json.encode<View>(View {
+        tick: m.w.tick, winner, level: h.level, kills: h.kills, deaths: h.deaths, assists: h.assists,
+        gold: h.gold, fury: h.fury, respawn: sim.fmax(0.0, h.respawn), dash: sim.fmax(0.0, h.dash_cool),
+        cooldowns: move cooldowns, ranks: move ranks, inventory: move inventory, units: move units
+    })
 }
 
 priv fn Match.advance(mut m: Match, ticks: u64, auto: bool, first: sim.Orders) {

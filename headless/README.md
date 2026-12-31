@@ -69,3 +69,29 @@ Responses contain `tick`, `winner` (empty, `jade` or `cinder`), `level`, `kills`
 `hp` and `max_hp`. The list covers surviving towers and citadels and champions and troops
 within 28 units of Han Lian (the fountain while fallen). Look for `kind == "self"` while alive.
 Stop when `winner` is nonempty. Invalid requests return an `error` field without advancing.
+
+### Decide when to use an ability
+
+Each snapshot includes assists, remaining dash cooldown in seconds (`dash`), skill `cooldowns`
+in seconds and skill `ranks`. Both arrays use action order 1–4 (Q, E, F, R). The fury art
+also requires 100 fury. The `inventory` array contains equipped item IDs in slot order,
+omitting empty slots. Cooldowns alone cannot tell you whether a stagger or another action
+will delay a press.
+
+### Replay and compare matches
+
+```sh
+mkdir -p build
+printf 'state\nauto 600\nstep 6 112 112 walk\nquit\n' > build/orders.txt
+sh tools/han.sh replay build/orders.txt 5 | sh tools/han.sh watch
+sh tools/han.sh batch 1 2 3 4 5 6 42 > build/results.jsonl
+mise x -- jq -s 'group_by(.winner) | map({winner: .[0].winner, games: length})' build/results.jsonl
+```
+
+Replay reads the same commands as agent mode from a file, in order and without delays.
+Save commands, not JSON responses. Use the original seed and revision to reproduce a run.
+Batch builds once and emits one final record per supplied seed, including duplicate seeds.
+It omits the unit list and adds `seed` and `capped`. A capped run reached 45 minutes without a winner.
+
+Run `sh tools/test-han.sh` for an end-to-end check of pipes, replay, malformed requests,
+the terminal renderer, seed validation and repeatability across two complete pilot runs.
