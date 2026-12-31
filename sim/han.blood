@@ -29,7 +29,7 @@ priv fn HanPilot.choose(p: HanPilot, mut w: World, h: u64) -> Orders {
             break
         }
     }
-    o.walk = goal.sub(me.pos).norm()
+    o.walk = if clear_line(w.map, me.pos, goal) { goal.sub(me.pos).norm() } else { w.route(h, i, goal) }
     o.aim = o.walk.angle()
     if w.time < 19.5 && me.pos.x + me.pos.y > 183.0 { o.walk = v2(0.0, 0.0) }
 
@@ -55,7 +55,7 @@ priv fn HanPilot.choose(p: HanPilot, mut w: World, h: u64) -> Orders {
         o.light = d <= 16.8
         if d < 16.0 { o.walk = v2(0.0, 0.0) }
         if d < 15.5 && foe.kind.fixed() { o.walk = to.norm().mul(0.0 - 1.0) }
-        if d < 9.0 && !foe.kind.fixed() && w.tick % 30 == 0 {
+        if d < 9.0 && !foe.kind.fixed() && w.tick % 30 < 6 {
             o.walk = to.norm().mul(0.0 - 1.0)
             o.dash = true
         }

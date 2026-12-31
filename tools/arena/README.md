@@ -30,6 +30,8 @@ The human seat is text based. The browser spectator mode runs its own game.
 Start from [advance.sh](advance.sh), a simple baseline that advances and attacks.
 The runner launches each executable once, without shell expansion or extra arguments.
 Run only trusted local programs. Players inherit your environment and permissions.
+The runner stops each player’s process group when the match ends or is interrupted.
+Keep workers in that group so the runner can stop them too.
 
 1. Read one line of JSON from stdin. It contains your [CLI observation](../../headless/README.md),
    including `side`, `champion`, current `tick` and requested turn length `ticks`.

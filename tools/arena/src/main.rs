@@ -1,5 +1,6 @@
 //! Supervise local players over pipes. The Blood process owns the clock and all game rules.
 use serde_json::Value;
+use std::os::unix::process::CommandExt;
 use std::{
     env,
     error::Error,
@@ -12,8 +13,23 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+// Keep each wrapper and its workers in a separate process group. The signal handler
+// runs on a normal thread, so it can also clean up while stdin is blocked at a prompt.
+static CHILDREN: std::sync::Mutex<Vec<Child>> = std::sync::Mutex::new(Vec::new());
+
+fn stop(mut child: Child) {
+    use nix::{
+        sys::signal::{killpg, Signal},
+        unistd::Pid,
+    };
+    // The leader has not been reaped yet, so its group ID cannot have been reused.
+    let _ = killpg(Pid::from_raw(child.id() as i32), Signal::SIGKILL);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 struct Peer {
-    child: Child,
+    pid: u32,
     send: SyncSender<String>,
     replies: Receiver<io::Result<String>>,
 }
@@ -22,9 +38,17 @@ struct Peer {
 // reads its input must not prevent a timeout or leave the game running on exit.
 impl Peer {
     fn start(cmd: &mut Command, limit: u64) -> Result<Self> {
-        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+        let mut children = CHILDREN.lock().unwrap();
+        let mut child = cmd
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
         let mut input = child.stdin.take().unwrap();
         let mut output = BufReader::new(child.stdout.take().unwrap());
+        let pid = child.id();
+        children.push(child);
+        drop(children);
         let (send, requests) = mpsc::sync_channel::<String>(1);
         let (answers, replies) = mpsc::sync_channel(1);
         thread::spawn(move || {
@@ -46,11 +70,7 @@ impl Peer {
                 }
             }
         });
-        Ok(Self {
-            child,
-            send,
-            replies,
-        })
+        Ok(Self { pid, send, replies })
     }
 
     fn receive(&self, deadline: Instant) -> Result<String> {
@@ -72,8 +92,10 @@ impl Peer {
 
 impl Drop for Peer {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let mut children = CHILDREN.lock().unwrap();
+        if let Some(i) = children.iter().position(|child| child.id() == self.pid) {
+            stop(children.swap_remove(i));
+        }
     }
 }
 
@@ -145,6 +167,12 @@ fn parse(line: &str) -> Result<String> {
 }
 
 fn main() -> Result<()> {
+    ctrlc::set_handler(|| {
+        for child in CHILDREN.lock().unwrap().drain(..) {
+            stop(child);
+        }
+        std::process::exit(130);
+    })?;
     let args: Vec<_> = env::args().collect();
     let [_, engine, jade, cinder, seed, ticks] = args.as_slice() else {
         return Err("expected ENGINE JADE CINDER SEED TICKS".into());
