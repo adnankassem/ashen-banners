@@ -1,0 +1,170 @@
+/// A single match, advanced only by requests on standard input or by the autonomous player.
+namespace headless
+
+@derive(std.Json)
+struct Body {
+    kind: str
+    ally: bool
+    x: f32
+    y: f32
+    hp: f32
+    max_hp: f32
+}
+
+@derive(std.Json)
+struct View {
+    tick: u64
+    winner: str
+    level: u32
+    kills: u32
+    deaths: u32
+    gold: f32
+    fury: f32
+    respawn: f32
+    units: Vec<Body>
+}
+
+struct Match {
+    w: sim.World
+    seat: u64
+    pilot: sim.HanPilot = sim.HanPilot {}
+}
+
+priv fn Match.state(m: Match) -> str {
+    let h = m.w.heroes[m.seat]
+    let units: Vec<Body> = []
+    let winner = match m.w.winner { .Some(t) => if t is .Jade { "jade" } else { "cinder" }, .None => "" }
+    let pos = match m.w.live(h.unit) { .Some(i) => m.w.units[i].pos, .None => sim.fountain(.Jade) }
+    for u in m.w.units {
+        if !u.alive || u.act is .Dead || u.team is .Wild || u.kind is .Wall | .Seal { continue }
+        if !u.kind.fixed() && u.pos.dist(pos) > 28.0 { continue }
+        let kind = match u.kind {
+            .Hero => if u.hero.to_u64() == m.seat { "self" } else { "hero" }
+            .Tower => "tower"
+            .Citadel => "citadel"
+            _ => "troop"
+        }
+        units.push(Body { kind, ally: u.team is .Jade, x: u.pos.x, y: u.pos.y, hp: u.hp, max_hp: u.max_hp })
+    }
+    std.json.encode<View>(View { tick: m.w.tick, winner, level: h.level, kills: h.kills, deaths: h.deaths, gold: h.gold, fury: h.fury, respawn: sim.fmax(0.0, h.respawn), units: move units })
+}
+
+priv fn Match.advance(mut m: Match, ticks: u64, auto: bool, first: sim.Orders) {
+    let o = first
+    if !auto { m.pilot = sim.HanPilot {} }
+    for _ in 0..ticks {
+        if m.w.winner is .Some(_) { break }
+        if auto { o = m.pilot.next(mut m.w, m.seat) }
+        m.w.heroes[m.seat].orders = o
+        m.w.step()
+        o = sim.Orders { walk: o.walk, aim: o.aim, guard: o.guard }
+    }
+}
+
+priv fn Match.request(mut m: Match, line: str) -> str {
+    let bad = "{\"error\":\"expected state, auto TICKS or step TICKS X Y ACTION\"}"
+    if line == "state" { return m.state() }
+    let a = line.split(" ")
+    if a.len() != 2 && a.len() != 5 { return bad }
+    let ticks = std.num.parse_u64(a[1]) ?? 0
+    if ticks == 0 || ticks > 3600 { return bad }
+    if a[0] == "auto" && a.len() == 2 {
+        m.advance(ticks, true, sim.Orders {})
+        return m.state()
+    }
+    if a[0] != "step" || a.len() != 5 { return bad }
+    let x = std.num.parse_u64(a[2]) ?? 225
+    let y = std.num.parse_u64(a[3]) ?? 225
+    if x > 224 || y > 224 { return bad }
+    let o = sim.Orders {}
+    let to = sim.v2(x.to_f32(), y.to_f32())
+    if m.w.live(m.w.heroes[m.seat].unit) is .Some(i) { to = to.sub(m.w.units[i].pos) }
+    o.aim = to.angle()
+    match a[4] {
+        "walk" => { o.walk = to.norm() }
+        "light" => { o.light = true }
+        "heavy" => { o.heavy = true }
+        "guard" => { o.guard = true }
+        "dash" => {
+            o.walk = to.norm()
+            o.dash = true
+        }
+        "call" => { o.call = true }
+        "item" => { o.use_item = true }
+        "wait" => {}
+        "1" | "2" | "3" | "4" => { o.skill = (std.num.parse_u64(a[4]) ?? 0).to_u8() }
+        _ => { return bad }
+    }
+    if m.w.winner is .Some(_) { return m.state() }
+    let trade = m.w.errand(m.seat)
+    o.buy = trade.buy
+    o.sell = trade.sell
+    o.learn = m.w.study(m.seat)
+    m.advance(ticks, false, o)
+    m.state()
+}
+
+priv fn Match.reply(mut m: Match, bytes: std.bytes.Bytes) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let line = if bytes.len() == 256 { "too long" } else {
+        try { bytes.to_str()?.trim() } catch { std.Malformed { .. } => "invalid UTF-8" }
+    }
+    if line == "quit" { return false }
+    let answer = m.request(line)
+    std.sys.Stdio.write_out("$answer\n")?
+    true
+}
+
+fn han(args: Vec<str>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let seed = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 4294967296 } else { 5u64 }
+    if seed > 4294967295 || args.len() > 2 {
+        std.sys.Stdio.eprintln("Expected an optional unsigned 32-bit seed")
+        return
+    }
+    let (picks, seat) = sim.match_picks(4, .Jade, seed)
+    let m = Match { w: sim.World.new(seed, picks, seat), seat }
+    if args[0] == "auto" {
+        while m.w.winner is .None && m.w.tick < 162000 {
+            m.advance(3600, true, sim.Orders {})
+            std.sys.Stdio.write_out("${m.state()}\n")?
+        }
+        return
+    }
+    let line = std.bytes.Bytes.new()
+    let chunk = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut chunk)? > 0 {
+        for b in chunk.view_of() {
+            if b == 10 {
+                if !m.reply(line)? { return }
+                line.clear()
+            } else if line.len() < 256 { line.push_byte(b) }
+        }
+        chunk.clear()
+    }
+    if !line.is_empty() { let _ = m.reply(line)? }
+}
+
+test "invalid agent commands leave the match untouched" {
+    let (picks, seat) = sim.match_picks(4, .Jade, 5)
+    let m = Match { w: sim.World.new(5, picks, seat), seat }
+    let before = m.state()
+    for line in ["", "auto 0", "auto 3601", "step 6 225 0 walk", "step 6 1 1 unknown", "step 1"] {
+        assert m.request(line) != before
+        assert m.state() == before
+    }
+    let _ = m.request("step 6 112 112 walk")
+    assert m.w.tick == 6
+    assert m.w.heroes[seat].orders.walk.x > 0.0
+}
+
+test "splitting a pilot run between decisions preserves the match" {
+    let (picks, seat) = sim.match_picks(4, .Jade, 5)
+    let a = Match { w: sim.World.new(5, picks, seat), seat }
+    let b = Match { w: sim.World.new(5, picks, seat), seat }
+    assert !a.w.heroes[seat].bot
+    assert a.w.heroes[seat].id == 4
+    let _ = a.request("auto 17")
+    let _ = a.request("auto 103")
+    let _ = b.request("auto 120")
+    assert a.w.digest() == b.w.digest()
+    assert a.state() == b.state()
+}
