@@ -3,7 +3,7 @@
 set -eu
 root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
 usage() {
-    echo "Usage: sh tools/han.sh {auto|agent|live} [seed] | watch | batch seed... | replay file [seed]" >&2
+    echo "Usage: sh tools/han.sh {auto|agent|duel|live} [seed] | watch | batch seed... | replay file [seed]" >&2
     exit 2
 }
 check_seed() {
@@ -48,7 +48,7 @@ case "$mode" in
         done
         exit 0
         ;;
-    auto|agent|live) ;;
+    auto|agent|duel|live) ;;
     *) usage ;;
 esac
 [ "$#" -le 1 ] || usage

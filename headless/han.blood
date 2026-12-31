@@ -13,6 +13,8 @@ struct Body {
 
 @derive(std.Json)
 struct View {
+    side: str
+    champion: str
     tick: u64
     winner: str
     level: u32
@@ -30,26 +32,27 @@ struct View {
 }
 
 struct Match {
+    duel: bool = false
     w: sim.World
     seat: u64
     pilot: sim.HanPilot = sim.HanPilot {}
 }
 
-priv fn Match.state(m: Match) -> str {
-    let h = m.w.heroes[m.seat]
+fn Match.view(m: Match, seat: u64) -> View {
+    let h = m.w.heroes[seat]
     let units: Vec<Body> = []
     let winner = match m.w.winner { .Some(t) => if t is .Jade { "jade" } else { "cinder" }, .None => "" }
-    let pos = match m.w.live(h.unit) { .Some(i) => m.w.units[i].pos, .None => sim.fountain(.Jade) }
+    let pos = match m.w.live(h.unit) { .Some(i) => m.w.units[i].pos, .None => sim.fountain(h.team) }
     for u in m.w.units {
         if !u.alive || u.act is .Dead || u.team is .Wild || u.kind is .Wall | .Seal { continue }
         if !u.kind.fixed() && u.pos.dist(pos) > 28.0 { continue }
         let kind = match u.kind {
-            .Hero => if u.hero.to_u64() == m.seat { "self" } else { "hero" }
+            .Hero => if u.hero.to_u64() == seat { "self" } else { "hero" }
             .Tower => "tower"
             .Citadel => "citadel"
             _ => "troop"
         }
-        units.push(Body { kind, ally: u.team is .Jade, x: u.pos.x, y: u.pos.y, hp: u.hp, max_hp: u.max_hp })
+        units.push(Body { kind, ally: u.team == h.team, x: u.pos.x, y: u.pos.y, hp: u.hp, max_hp: u.max_hp })
     }
     let cooldowns: Vec<f32> = []
     let ranks: Vec<u8> = []
@@ -59,11 +62,12 @@ priv fn Match.state(m: Match) -> str {
         ranks.push(h.ranks[k])
     }
     for item in h.items { if item != sim.NO_ITEM { inventory.push(item) } }
-    std.json.encode<View>(View {
+    View {
+        side: if h.team is .Jade { "jade" } else { "cinder" }, champion: sim.hero_name(h.id.to_u64()),
         tick: m.w.tick, winner, level: h.level, kills: h.kills, deaths: h.deaths, assists: h.assists,
         gold: h.gold, fury: h.fury, respawn: sim.fmax(0.0, h.respawn), dash: sim.fmax(0.0, h.dash_cool),
         cooldowns: move cooldowns, ranks: move ranks, inventory: move inventory, units: move units
-    })
+    }
 }
 
 priv fn Match.advance(mut m: Match, ticks: u64, auto: bool, first: sim.Orders) {
@@ -78,7 +82,8 @@ priv fn Match.advance(mut m: Match, ticks: u64, auto: bool, first: sim.Orders) {
     }
 }
 
-priv fn Match.request(mut m: Match, line: str) -> str {
+fn Match.request(mut m: Match, line: str) -> str {
+    if m.duel { return m.turn(line) }
     let bad = "{\"error\":\"expected state, auto TICKS or step TICKS X Y ACTION\"}"
     if line == "state" { return m.state() }
     let a = line.split(" ")
@@ -90,33 +95,9 @@ priv fn Match.request(mut m: Match, line: str) -> str {
         return m.state()
     }
     if a[0] != "step" || a.len() != 5 { return bad }
-    let x = std.num.parse_u64(a[2]) ?? 225
-    let y = std.num.parse_u64(a[3]) ?? 225
-    if x > 224 || y > 224 { return bad }
-    let o = sim.Orders {}
-    let to = sim.v2(x.to_f32(), y.to_f32())
-    if m.w.live(m.w.heroes[m.seat].unit) is .Some(i) { to = to.sub(m.w.units[i].pos) }
-    o.aim = to.angle()
-    match a[4] {
-        "walk" => { o.walk = to.norm() }
-        "light" => { o.light = true }
-        "heavy" => { o.heavy = true }
-        "guard" => { o.guard = true }
-        "dash" => {
-            o.walk = to.norm()
-            o.dash = true
-        }
-        "call" => { o.call = true }
-        "item" => { o.use_item = true }
-        "wait" => {}
-        "1" | "2" | "3" | "4" => { o.skill = (std.num.parse_u64(a[4]) ?? 0).to_u8() }
-        _ => { return bad }
-    }
+    let .Some(o) = m.order(m.seat, a[2], a[3], a[4]) else { return bad }
     if m.w.winner is .Some(_) { return m.state() }
-    let trade = m.w.errand(m.seat)
-    o.buy = trade.buy
-    o.sell = trade.sell
-    o.learn = m.w.study(m.seat)
+    m.prepare(m.seat, mut o)
     m.advance(ticks, false, o)
     m.state()
 }
@@ -138,9 +119,10 @@ fn han(args: Vec<str>) needs { std.sys.Stdio } fails { std.sys.IoError } {
         return
     }
     let (picks, seat) = sim.match_picks(4, .Jade, seed)
-    let m = Match { w: sim.World.new(seed, picks, seat), seat }
+    let m = Match { w: sim.World.new(seed, picks, seat), seat, duel: args[0] == "duel" }
+    if m.duel { m.w.heroes[4].bot = false }
     if args[0] == "auto" {
-        while m.w.winner is .None && m.w.tick < 162000 {
+        while m.w.winner is .None && m.w.tick < LIMIT {
             m.advance(3600, true, sim.Orders {})
             std.sys.Stdio.write_out("${m.state()}\n")?
         }

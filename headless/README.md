@@ -1,5 +1,7 @@
 # Play Han Lian from the command line
 
+For two independent players, see the [local arena and duel protocol](../tools/arena/README.md).
+
 Han Lian takes the middle road for Jade. The other five champions use the usual bots.
 The pilot follows the lane, keeps bow range, calls allies and retreats when wounded.
 It chooses orders ten times per game second. The game still resolves every hit, cooldown and purchase.

@@ -24,6 +24,7 @@ game to Applications. It needs an Apple Silicon Mac with macOS 15 or later. The 
 first time macOS refuses to open it: allow it under System Settings > Privacy & Security > Open Anyway.
 
 Watch Han Lian play with `sh tools/han.sh live`, or [drive a match from a terminal or an agent](headless/README.md).
+[Play against a local agent or run two agents head to head](tools/arena/README.md).
 
 ### Build it yourself
 
